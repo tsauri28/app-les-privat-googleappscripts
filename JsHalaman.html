@@ -1,0 +1,79 @@
+<script>
+(function () {
+'use strict';
+const { S, $, $$, esc, angka, uang, tgl, hariIni, geserHari, ic, call, toast, openModal, konfirm, busy, nav, unduhCsv } = App;
+const badge = (x, cls) => `<span class="badge ${cls}">${esc(x)}</span>`;
+function grafik(data) {
+  const mx = Math.max(1, ...data.map(x => x.biaya || 0));
+  return `<div class="chart" aria-label="Grafik biaya les 14 hari">${data.map((x, i) => `<div class="col" title="${tgl(x.tanggal)}: ${uang(x.biaya)}"><div class="bars"><div class="bar a" style="height:${Math.round((x.biaya || 0) / mx * 128)}px"></div></div><div class="lbl">${i % 2 ? '' : x.tanggal.slice(8)}</div></div>`).join('')}</div>`;
+}
+function tabelJadwal(rows, editable) {
+  if (!rows.length) return '<div class="empty">Belum ada jadwal untuk rentang ini. Buat jadwal les untuk memulai.</div>';
+  return `<div class="tblwrap"><table class="tbl"><thead><tr><th>Tanggal & waktu</th><th>Siswa</th><th>Guru</th><th>Mata pelajaran</th><th>Mode</th><th>Status</th><th class="num">Biaya</th>${editable ? '<th>Aksi</th>' : ''}</tr></thead><tbody>${rows.map(r => `<tr><td><b>${tgl(r.tanggal)}</b><small>${esc(r.jam_mulai)}–${esc(r.jam_selesai)}</small></td><td>${esc(r.nama_siswa)}</td><td>${esc(r.nama_guru)}</td><td>${esc(r.nama_mapel)}</td><td>${r.mode === 'online' ? 'Online' : 'Tatap muka'}${r.lokasi ? `<small>${esc(r.lokasi)}</small>` : ''}</td><td>${badge(r.status === 'selesai' ? 'Selesai' : r.status === 'dibatalkan' ? 'Dibatalkan' : 'Terjadwal', r.status === 'selesai' ? 'b-ok' : r.status === 'dibatalkan' ? 'b-mute' : 'b-pri')}<small>${r.kehadiran === 'hadir' ? 'Hadir' : r.kehadiran === 'tidak_hadir' ? 'Tidak hadir' : 'Kehadiran belum dicatat'}</small></td><td class="num money">${uang(r.biaya)}</td>${editable ? `<td class="act">${r.status === 'terjadwal' && r.tanggal <= hariIni() ? `<button class="btn btn-line btn-sm" data-done="${esc(r.id_jadwal)}">Hadir & selesai</button><button class="btn btn-ghost btn-sm" data-noshow="${esc(r.id_jadwal)}">Tidak hadir</button>` : ''}${r.status === 'terjadwal' && r.tanggal >= hariIni() ? `<button class="btn btn-ghost btn-sm" data-cancel="${esc(r.id_jadwal)}">Batalkan</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+}
+async function masters() {
+  const [sr, gr, mr] = await Promise.all([call('data_list', { modul: 'siswa' }), call('data_list', { modul: 'guru' }), call('data_list', { modul: 'mapel' })]);
+  return { siswa: sr.rows.filter(x => x.status === 'aktif'), guru: gr.rows.filter(x => x.status === 'aktif'), mapel: mr.rows.filter(x => x.status === 'aktif') };
+}
+
+App.halaman.beranda = async v => {
+  const d = await call('dashboard'), st = d.stats, H = S.app.hero || {};
+  const perhatian = d.perhatian.length ? `<div class="list">${d.perhatian.map(x => `<div class="li"><div><b>${esc(x.siswa)}</b><small>${x.sesi} sesi selesai · ${esc(hariIni().slice(0,7))}</small></div><div class="money bad">${uang(x.sisa)}</div></div>`).join('')}</div>` : '<div class="empty">Tidak ada tunggakan pada bulan ini.</div>';
+  v.innerHTML = `<section class="hero"><div><h1>${esc(H.judul || S.brand.nama)}</h1><p class="lead">${esc(H.lead || '')}</p><div class="cta"><button class="btn btn-primary" id="new">${ic('plus')} Buat Jadwal Les</button><button class="btn btn-ghost" id="bill">Lihat Tagihan</button></div><div class="stats"><div><b>${angka(st.siswa)}</b><span>Siswa aktif</span></div><div><b>${angka(st.guru)}</b><span>Guru aktif</span></div><div><b>${angka(st.jadwal_minggu)}</b><span>Jadwal 7 hari</span></div></div></div><div class="art"><svg viewBox="0 0 640 400" role="img" aria-label="Ilustrasi belajar privat"><rect width="640" height="400" rx="32" style="fill:var(--pri-l)"/><circle cx="510" cy="78" r="42" style="fill:var(--pri-ll)"/><rect x="84" y="262" width="470" height="22" rx="10" style="fill:var(--pri-d)"/><path d="M150 283v72m340-72v72" style="stroke:var(--pri-dd);stroke-width:14"/><rect x="224" y="118" width="198" height="130" rx="14" style="fill:var(--card);stroke:var(--pri-d);stroke-width:8"/><path d="M254 154h136M254 184h90M254 214h116" style="stroke:var(--pri);stroke-width:9;stroke-linecap:round"/><circle cx="160" cy="128" r="30" style="fill:var(--pri-d)"/><circle cx="486" cy="150" r="30" style="fill:var(--pri)"/><path d="M125 228q35-65 70 0m256 20q35-65 70 0" style="fill:none;stroke:var(--pri-dd);stroke-width:18;stroke-linecap:round"/></svg></div></section>
+  <section class="sec"><div class="cards4"><div class="card kpi"><small>Sesi selesai bulan ini</small><b>${angka(st.selesai_bulan)}</b></div><div class="card kpi"><small>Biaya sesi selesai</small><b>${uang(st.biaya_bulan)}</b></div><div class="card kpi ${st.tunggakan ? 'warn' : ''}"><small>Sisa tagihan bulan ini</small><b>${uang(st.tunggakan)}</b></div><div class="card kpi"><small>Jam operasional</small><b>${esc(S.cfg.jam_operasional || '07:00–21:00')}</b></div></div></section>
+  <section class="sec"><div class="two"><div class="card"><h4>Biaya sesi selesai · 14 hari</h4>${grafik(d.tren)}</div><div class="card"><h4>Perlu ditindaklanjuti · tunggakan</h4>${perhatian}</div></div></section>
+  <section class="sec" style="padding-bottom:48px"><div class="card"><h4>Jadwal mendatang · 7 hari</h4>${tabelJadwal(d.minggu, false)}</div></section>`;
+  $('#new', v).onclick = () => nav('jadwal'); $('#bill', v).onclick = () => nav('tagihan');
+};
+
+App.halaman.jadwal = async v => {
+  let dari = hariIni(), sampai = geserHari(hariIni(), 30), data = await call('jadwal_list', { dari, sampai });
+  v.innerHTML = `<div class="page"><div class="head"><div><h2 class="t">Jadwal Les</h2><p class="sub">Atur sesi privat dan catat kehadiran siswa.</p></div><button id="add" class="btn btn-primary">${ic('plus')} Jadwal Baru</button></div><div class="bar"><input type="date" id="d1" value="${dari}"><input type="date" id="d2" value="${sampai}"><button id="go" class="btn btn-line btn-sm">Tampilkan</button></div><div id="list"></div></div>`;
+  const draw = () => { $('#list', v).innerHTML = tabelJadwal(data, true); $$('[data-done]', v).forEach(b => b.onclick = () => ubahStatus(b.dataset.done, 'selesai', 'hadir')); $$('[data-noshow]', v).forEach(b => b.onclick = () => ubahStatus(b.dataset.noshow, 'selesai', 'tidak_hadir')); $$('[data-cancel]', v).forEach(b => b.onclick = async () => { if (!await konfirm('Batalkan sesi ini?', 'Batalkan jadwal')) return; await ubahStatus(b.dataset.cancel, 'dibatalkan', 'belum_dicatat'); }); };
+  const reload = async () => { dari = $('#d1', v).value; sampai = $('#d2', v).value; data = await call('jadwal_list', { dari, sampai }); draw(); };
+  const ubahStatus = async (id, status, kehadiran) => { try { await call('jadwal_status', { id_jadwal: id, status, kehadiran }); toast(status === 'selesai' ? 'Sesi ditandai selesai.' : 'Jadwal dibatalkan.', 'ok'); await reload(); } catch (e) { toast(e.message, 'err'); } };
+  $('#add', v).onclick = () => formJadwal(reload); $('#go', v).onclick = () => reload().catch(e => toast(e.message, 'err')); draw();
+};
+
+async function formJadwal(after) {
+  let m; try { m = await masters(); } catch (e) { return toast(e.message, 'err'); }
+  if (!m.siswa.length || !m.guru.length || !m.mapel.length) return toast('Tambahkan siswa, guru, dan mata pelajaran aktif sebelum membuat jadwal.', 'err');
+  const durasiAwal = Number(S.cfg.durasi_default) || 1.5;
+  const menitSelesai = Math.min(23 * 60 + 59, 16 * 60 + Math.round(durasiAwal * 60));
+  const jamSelesaiAwal = String(Math.floor(menitSelesai / 60)).padStart(2, '0') + ':' + String(menitSelesai % 60).padStart(2, '0');
+  const modal = openModal({ title: 'Jadwal les baru', wide: true, html: `<form id="f" class="stack"><div class="form2">
+    <label class="field"><span>Siswa</span><select id="sis" required>${m.siswa.map(x => `<option value="${esc(x.id_siswa)}">${esc(x.nama)} · ${esc(x.jenjang)}</option>`).join('')}</select></label>
+    <label class="field"><span>Guru</span><select id="gur" required>${m.guru.map(x => `<option value="${esc(x.id_guru)}">${esc(x.nama)} · ${uang(x.tarif_jam)}/jam</option>`).join('')}</select></label>
+    <label class="field"><span>Mata pelajaran</span><select id="mp" required>${m.mapel.map(x => `<option value="${esc(x.id_mapel)}">${esc(x.nama)}${x.jenjang ? ' · ' + esc(x.jenjang) : ''}</option>`).join('')}</select></label>
+    <label class="field"><span>Tanggal</span><input id="tg" type="date" min="${hariIni()}" value="${hariIni()}" required></label>
+    <label class="field"><span>Jam mulai</span><input id="jm" type="time" value="16:00" required></label><label class="field"><span>Jam selesai</span><input id="js" type="time" value="${jamSelesaiAwal}" required></label>
+    <label class="field"><span>Mode</span><select id="mode"><option value="tatap_muka">Tatap muka</option><option value="online">Online</option></select></label>
+    <label class="field"><span>Lokasi / tautan kelas</span><input id="lok" maxlength="160" placeholder="Alamat atau tautan pertemuan"></label>
+    <label class="field full"><span>Catatan <em>opsional</em></span><input id="ct" maxlength="300"></label></div><div class="info" id="fee"></div>
+    <div class="mfoot"><span class="sp"></span><button type="button" class="btn btn-ghost" data-x>Tutup</button><button class="btn btn-primary">Simpan Jadwal</button></div></form>` });
+  const updateFee = () => { const g = m.guru.find(x => x.id_guru === modal.$('#gur').value), a = modal.$('#jm').value.split(':').map(Number), b = modal.$('#js').value.split(':').map(Number); let dur = ((b[0]*60+b[1])-(a[0]*60+a[1]))/60; modal.$('#fee').textContent = dur > 0 ? `Perkiraan biaya: ${uang((Number(g && g.tarif_jam) || 0) * dur)} · ${dur} jam` : 'Jam selesai harus setelah jam mulai.'; };
+  ['gur','jm','js'].forEach(id => modal.$('#'+id).onchange = updateFee); updateFee();
+  modal.$('#f').onsubmit = async e => { e.preventDefault(); const button = modal.$('.btn-primary'); try { const r = await busy(button, () => call('jadwal_baru', { id_siswa: modal.$('#sis').value, id_guru: modal.$('#gur').value, id_mapel: modal.$('#mp').value, tanggal: modal.$('#tg').value, jam_mulai: modal.$('#jm').value, jam_selesai: modal.$('#js').value, mode: modal.$('#mode').value, lokasi: modal.$('#lok').value, catatan: modal.$('#ct').value })); modal.close(); toast(`Jadwal tersimpan · biaya ${uang(r.biaya)}.`, 'ok'); after(); } catch (er) { toast(er.message, 'err'); } };
+}
+
+App.halaman.tagihan = async v => {
+  const periode = hariIni().slice(0, 7); let d;
+  v.innerHTML = `<div class="page"><div class="head"><div><h2 class="t">Tagihan & Pembayaran</h2><p class="sub">Tagihan dihitung dari sesi selesai. Pembayaran dapat dicatat sebagian atau lunas.</p></div><button id="pay" class="btn btn-primary">${ic('plus')} Catat Pembayaran</button></div><div class="bar"><label class="field"><span>Periode</span><input id="p" type="month" value="${periode}"></label><button id="go" class="btn btn-line btn-sm">Tampilkan</button></div><div id="data"></div></div>`;
+  const muat = async () => { d = await call('tagihan_list', { periode: $('#p', v).value }); $('#data', v).innerHTML = `<div class="cards3" style="margin-bottom:16px"><div class="card kpi"><small>Total tagihan</small><b>${uang(d.total.tagihan)}</b></div><div class="card kpi"><small>Sudah dibayar</small><b>${uang(d.total.dibayar)}</b></div><div class="card kpi ${d.total.sisa ? 'warn' : ''}"><small>Sisa tagihan</small><b>${uang(d.total.sisa)}</b></div></div><div class="tblwrap"><table class="tbl"><thead><tr><th>Siswa</th><th class="num">Sesi selesai</th><th class="num">Tagihan</th><th class="num">Dibayar</th><th class="num">Sisa</th><th></th></tr></thead><tbody>${d.rows.map(r => `<tr><td><b>${esc(r.siswa)}</b></td><td class="num">${angka(r.sesi)}</td><td class="num">${uang(r.total)}</td><td class="num">${uang(r.dibayar)}</td><td class="num money ${r.sisa ? 'bad' : ''}">${uang(r.sisa)}</td><td class="act">${r.id_siswa ? `<button class="btn btn-line btn-sm" data-pay="${esc(r.id_siswa)}">Catat bayar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`; $$('[data-pay]', v).forEach(b => b.onclick = () => formBayar(b.dataset.pay, d.periode, muat)); };
+  $('#go', v).onclick = () => muat().catch(e => toast(e.message, 'err')); $('#pay', v).onclick = () => formBayar('', $('#p', v).value || periode, muat); await muat();
+};
+async function formBayar(idAwal, periode, after) {
+  let sr; try { sr = await call('data_list', { modul: 'siswa' }); } catch (e) { return toast(e.message, 'err'); }
+  const siswa = sr.rows.filter(x => x.status === 'aktif'); if (!siswa.length) return toast('Belum ada siswa aktif.', 'err');
+  const modal = openModal({ title: 'Catat pembayaran', html: `<form id="f" class="stack"><label class="field"><span>Siswa</span><select id="sis">${siswa.map(x => `<option value="${esc(x.id_siswa)}" ${x.id_siswa === idAwal ? 'selected' : ''}>${esc(x.nama)}</option>`).join('')}</select></label><div class="form2"><label class="field"><span>Periode tagihan</span><input id="pr" type="month" value="${esc(periode)}" required></label><label class="field"><span>Tanggal pembayaran</span><input id="tg" type="date" value="${hariIni()}" required></label><label class="field"><span>Jumlah (Rp)</span><input id="jml" type="number" min="1" step="1" required></label><label class="field"><span>Metode</span><select id="met"><option value="transfer">Transfer</option><option value="qris">QRIS</option><option value="tunai">Tunai</option></select></label><label class="field full"><span>Catatan</span><input id="ct" maxlength="240" placeholder="Nomor referensi atau catatan"></label></div><div class="mfoot"><span class="sp"></span><button type="button" class="btn btn-ghost" data-x>Tutup</button><button class="btn btn-primary">Simpan Pembayaran</button></div></form>` });
+  modal.$('#f').onsubmit = async e => { e.preventDefault(); try { await busy(modal.$('.btn-primary'), () => call('pembayaran_baru', { id_siswa: modal.$('#sis').value, periode: modal.$('#pr').value, tanggal_bayar: modal.$('#tg').value, jumlah: modal.$('#jml').value, metode: modal.$('#met').value, catatan: modal.$('#ct').value })); modal.close(); toast('Pembayaran dicatat.', 'ok'); after(); } catch (er) { toast(er.message, 'err'); } };
+}
+
+App.halaman.laporan = async v => {
+  const first = hariIni().slice(0,8)+'01'; let d;
+  v.innerHTML = `<div class="page"><div class="head"><div><h2 class="t">Laporan Les</h2><p class="sub">Rekap jadwal, kehadiran, dan nilai sesi selesai.</p></div><div><button id="csv" class="btn btn-line">${ic('download')} CSV</button> <button id="prt" class="btn btn-line">${ic('print')} Cetak</button></div></div><div class="bar"><input type="date" id="d1" value="${first}"><input type="date" id="d2" value="${hariIni()}"><button class="btn btn-primary btn-sm" id="go">Tampilkan</button></div><div id="isi"></div></div>`;
+  const muat = async () => { d = await call('laporan', { dari: $('#d1', v).value, sampai: $('#d2', v).value }); const t = d.total; $('#isi',v).innerHTML = `<p class="sub">Periode <b>${tgl(d.dari)}</b> sampai <b>${tgl(d.sampai)}</b></p><div class="cards3" style="margin:14px 0"><div class="card kpi"><small>Total sesi terjadwal</small><b>${angka(t.sesi)}</b></div><div class="card kpi"><small>Sesi selesai</small><b>${angka(t.selesai)}</b></div><div class="card kpi"><small>Nilai sesi selesai</small><b>${uang(t.biaya)}</b></div></div>${tabelJadwal(d.rows,false)}`; };
+  $('#go',v).onclick=()=>muat().catch(e=>toast(e.message,'err')); $('#prt',v).onclick=()=>window.print(); $('#csv',v).onclick=()=>{if(d) unduhCsv(`Laporan Les ${d.dari} ${d.sampai}`, [['ID jadwal','Tanggal','Mulai','Selesai','Siswa','Guru','Mapel','Status','Kehadiran','Biaya']].concat(d.rows.map(r=>[r.id_jadwal,r.tanggal,r.jam_mulai,r.jam_selesai,r.nama_siswa,r.nama_guru,r.nama_mapel,r.status,r.kehadiran,r.biaya])));}; await muat();
+};
+})();
+</script>
